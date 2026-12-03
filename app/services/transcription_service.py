@@ -1,11 +1,17 @@
-from app.schemas.transcription import TranscriptionCreate
+from app.schemas.transcription import TranscriptionCreate, TranscriptionPage,TranscriptionBase
 from app.models.transcription import Transcription as TranscriptionModel
+from sqlmodel import Session, select,func
 
-from sqlmodel import Session, select
 
-def get_all_transcriptions(session: Session):
-    statement = select(TranscriptionModel)
-    return session.exec(statement).all()
+
+def get_all_transcriptions(session: Session, skip: int, limit: int) -> TranscriptionPage:
+    statement = select(TranscriptionModel).offset(skip).limit(limit)
+    transcriptions = session.exec(statement).all()
+    total = session.exec(
+        select(func.count()).select_from(TranscriptionModel)
+    ).one()
+    trans : list[TranscriptionBase] = [TranscriptionBase.model_validate(transcription) for transcription in transcriptions]
+    return TranscriptionPage(items=trans, total=total, skip=skip, limit=limit)
 
 def get_transcription_by_id(session: Session, transcription_id: int):
     return session.get(TranscriptionModel, transcription_id)
