@@ -39,6 +39,9 @@ async def audio_stream(websocket: WebSocket):
     client = AsyncDeepgramClient(api_key=DEEPGRAM_API_KEY)
     results_queue = asyncio.Queue()
 
+    listen_task = None
+    results_task = None
+
     print(f"Connexion Deepgram : langue {language}")
 
     try:
@@ -51,26 +54,35 @@ async def audio_stream(websocket: WebSocket):
         ) as connection:
 
             def on_message(message):
-                if isinstance(message, ListenV1Results):
-                    if message.channel and message.channel.alternatives:
-                        transcript = (
-                            message.channel.alternatives[0].transcript
-                        )
+                if not isinstance(message, ListenV1Results):
+                    return
 
-                        if transcript:
-                            results_queue.put_nowait({
-                                "type": "transcript",
-                                "text": transcript,
-                                "is_final": message.is_final,
-                                "speech_final": message.speech_final,
-                            })
+                if not message.channel or not message.channel.alternatives:
+                    return
+
+                transcript = message.channel.alternatives[0].transcript
+
+                if transcript:
+                    results_queue.put_nowait({
+                        "type": "transcript",
+                        "text": transcript,
+                        "is_final": message.is_final,
+                        "speech_final": message.speech_final,
+                    })
 
             connection.on(EventType.MESSAGE, on_message)
 
             async def send_results_to_browser():
                 while True:
                     result = await results_queue.get()
-                    await websocket.send_json(result)
+
+                    if result is None:
+                        break
+
+                    try:
+                        await websocket.send_json(result)
+                    except (WebSocketDisconnect, RuntimeError):
+                        break
 
             listen_task = asyncio.create_task(
                 connection.start_listening()
@@ -80,9 +92,40 @@ async def audio_stream(websocket: WebSocket):
                 send_results_to_browser()
             )
 
+            print("Connexion Deepgram établie. En attente du microphone...")
+
             try:
                 while True:
-                    audio_chunk = await websocket.receive_bytes()
+                    receive_task = asyncio.create_task(
+                        websocket.receive_bytes()
+                    )
+
+                    done, pending = await asyncio.wait(
+                        {receive_task, listen_task},
+                        return_when=asyncio.FIRST_COMPLETED
+                    )
+
+                    if listen_task in done:
+                        receive_task.cancel()
+                        await asyncio.gather(
+                            receive_task,
+                            return_exceptions=True
+                        )
+
+                        error = listen_task.exception()
+
+                        if error:
+                            raise error
+
+                        print("La connexion Deepgram est terminée.")
+                        break
+
+                    audio_chunk = receive_task.result()
+
+                    if not audio_chunk:
+                        continue
+
+                    # print(f"Audio reçu : {len(audio_chunk)} octets")
 
                     await connection.send_media(audio_chunk)
 
@@ -90,21 +133,39 @@ async def audio_stream(websocket: WebSocket):
                 print("Navigateur déconnecté.")
 
             finally:
-                # Demander à Deepgram de traiter les dernières données.
-                await connection.send_finalize()
+                # Finaliser les dernières données audio.
+                try:
+                    await connection.send_finalize()
+                    await asyncio.sleep(1)
+                    await connection.send_close_stream()
+                except Exception as error:
+                    print(f"Erreur lors de la fermeture Deepgram : {error}")
 
-                await asyncio.sleep(1)
+                if listen_task and not listen_task.done():
+                    try:
+                        await asyncio.wait_for(listen_task, timeout=3)
+                    except asyncio.TimeoutError:
+                        listen_task.cancel()
+                    except Exception as error:
+                        print(f"Erreur écoute Deepgram : {error}")
 
-                await connection.send_close_stream()
+                if listen_task and not listen_task.done():
+                    listen_task.cancel()
 
-                listen_task.cancel()
-                results_task.cancel()
+                if listen_task:
+                    await asyncio.gather(
+                        listen_task,
+                        return_exceptions=True
+                    )
 
-                await asyncio.gather(
-                    listen_task,
-                    results_task,
-                    return_exceptions=True
-                )
+                # Arrêter proprement l'envoi des résultats.
+                await results_queue.put(None)
+
+                if results_task:
+                    await asyncio.gather(
+                        results_task,
+                        return_exceptions=True
+                    )
 
     except Exception as error:
         print(f"Erreur Deepgram Live : {error}")

@@ -1,477 +1,116 @@
-
 <!DOCTYPE html>
 <html lang="fr">
-
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>EchoScript - Live Transcription</title>
-
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-
-        body {
-            min-height: 100vh;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            background: #0f172a;
-            color: #f8fafc;
-            font-family: Arial, sans-serif;
-            padding: 20px;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 650px;
-            padding: 35px;
-            background: #1e293b;
-            border: 1px solid #334155;
-            border-radius: 18px;
-            text-align: center;
-        }
-
-        header h1 {
-            font-size: 32px;
-            margin-bottom: 8px;
-        }
-
-        header p {
-            color: #94a3b8;
-            font-size: 14px;
-        }
-
-        .badge {
-            display: inline-block;
-            margin-top: 15px;
-            padding: 7px 13px;
-            background: #164e63;
-            color: #67e8f9;
-            border-radius: 20px;
-            font-size: 11px;
-            letter-spacing: 1px;
-        }
-
-        .language-selector {
-            margin: 30px 0 20px;
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-            align-items: center;
-        }
-
-        .language-selector label {
-            color: #94a3b8;
-            font-size: 14px;
-        }
-
-        .language-selector select {
-            width: 200px;
-            padding: 11px;
-            background: #334155;
-            color: white;
-            border: 1px solid #475569;
-            border-radius: 8px;
-            font-size: 14px;
-            cursor: pointer;
-        }
-
-        .visualizer {
-            height: 100px;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            gap: 5px;
-            margin: 25px 0;
-        }
-
-        .bar {
-            width: 5px;
-            height: 8px;
-            background: #22d3ee;
-            border-radius: 5px;
-            transition: height 0.1s;
-        }
-
-        .status {
-            color: #94a3b8;
-            font-size: 14px;
-            margin-bottom: 25px;
-        }
-
-        .buttons {
-            display: flex;
-            justify-content: center;
-            gap: 15px;
-            margin-bottom: 30px;
-        }
-
-        button {
-            padding: 12px 25px;
-            border: none;
-            border-radius: 8px;
-            font-size: 14px;
-            font-weight: bold;
-            cursor: pointer;
-        }
-
-        #startBtn {
-            background: #06b6d4;
-            color: #082f49;
-        }
-
-        #stopBtn {
-            background: #ef4444;
-            color: white;
-        }
-
-        button:disabled,
-        select:disabled {
-            opacity: 0.4;
-            cursor: not-allowed;
-        }
-
-        .transcript {
-            min-height: 150px;
-            padding: 20px;
-            background: #0f172a;
-            border: 1px solid #334155;
-            border-radius: 10px;
-            text-align: left;
-        }
-
-        .transcript h3 {
-            margin-bottom: 15px;
-            font-size: 15px;
-            color: #67e8f9;
-        }
-
-        #transcriptText {
-            color: #cbd5e1;
-            line-height: 1.7;
-            white-space: pre-wrap;
-        }
-
-        footer {
-            margin-top: 25px;
-            color: #64748b;
-            font-size: 12px;
-        }
-    </style>
+    <title>EchoScript - Transcription audio</title>
+    <link rel="stylesheet" href="/css/style.css">
 </head>
-
 <body>
+
+    <header class="header">
+        <h1>EchoScript</h1>
+        <p>Transformez votre voix en texte.</p>
+    </header>
 
     <main class="container">
 
-        <header>
-            <h1>EchoScript</h1>
-            <p>Real-time Speech Recognition</p>
-            <span class="badge">LIVE TRANSCRIPTION</span>
-        </header>
+        <section id="home">
+            <div class="hero">
+                <h2>Bienvenue sur EchoScript</h2>
+                <p>Transcrivez vos paroles ou vos fichiers audio simplement.</p>
+            </div>
 
-        <section class="language-selector">
-            <label for="languageSelect">
-                Langue de transcription
-            </label>
+            <div class="mode-cards">
+                <button id="liveModeBtn" class="mode-card">
+                    <h3>Transcription en direct</h3>
+                    <p>Utilisez votre microphone pour transcrire votre voix en temps réel.</p>
+                </button>
 
-            <select id="languageSelect">
-                <option value="fr">🇫🇷 Français</option>
-                <option value="en">🇬🇧 English</option>
-            </select>
+                <button id="fileModeBtn" class="mode-card">
+                    <h3>Transcription audio</h3>
+                    <p>Importez un fichier audio pour obtenir sa transcription.</p>
+                </button>
+            </div>
         </section>
 
-        <div class="visualizer" id="visualizer"></div>
-
-        <p class="status" id="status">
-            En attente du microphone...
-        </p>
-
-        <div class="buttons">
-            <button id="startBtn">
-                Démarrer
+        <section id="workspace" hidden>
+            <button id="backBtn" class="btn btn-secondary">
+                Retour
             </button>
 
-            <button id="stopBtn" disabled>
-                Arrêter
-            </button>
-        </div>
+            <h2 id="workspaceTitle">Transcription en direct</h2>
 
-        <section class="transcript">
-            <h3>Transcription</h3>
-            <p id="transcriptText">
-                Votre transcription apparaîtra ici...
-            </p>
+            <div class="language-control">
+                <label for="languageSelect">Langue :</label>
+                <select id="languageSelect">
+                    <option value="fr">Français</option>
+                    <option value="en">Anglais</option>
+                </select>
+            </div>
+
+            <div id="liveControls">
+                <div id="visualizer" class="visualizer">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div>
+
+                <div class="controls">
+                    <button id="startBtn" class="btn btn-primary">
+                        Démarrer
+                    </button>
+
+                    <button id="pauseBtn" class="btn btn-secondary" disabled>
+                        Pause
+                    </button>
+
+                    <button id="stopBtn" class="btn btn-danger" disabled>
+                        Arrêter
+                    </button>
+                </div>
+            </div>
+
+            <div id="fileControls" hidden>
+                <label for="audioFile">Choisir un fichier audio :</label>
+                <input
+                    type="file"
+                    id="audioFile"
+                    accept="audio/*"
+                >
+
+                <button id="transcribeFileBtn" class="btn btn-primary">
+                    Transcrire le fichier
+                </button>
+            </div>
+
+            <p id="status" role="status">En attente...</p>
+
+            <div class="transcript-container">
+                <label for="transcriptText">Résultat de la transcription</label>
+
+                <textarea
+                    id="transcriptText"
+                    placeholder="Votre transcription apparaîtra ici..."
+                    rows="12"
+                ></textarea>
+
+                <div class="result-actions">
+                    <button id="copyBtn" class="btn btn-secondary">
+                        Copier
+                    </button>
+
+                    <button id="downloadBtn" class="btn btn-primary">
+                        Télécharger (.txt)
+                    </button>
+                </div>
+            </div>
         </section>
-
-        <footer>
-            EchoScript — Speech to Text Application
-        </footer>
 
     </main>
 
-    <script>
-
-        const startBtn = document.getElementById("startBtn");
-        const stopBtn = document.getElementById("stopBtn");
-        const status = document.getElementById("status");
-        const visualizer = document.getElementById("visualizer");
-        const languageSelect = document.getElementById("languageSelect");
-        const transcriptText = document.getElementById("transcriptText");
-
-        let audioStream = null;
-        let audioContext = null;
-        let analyser = null;
-        let microphoneSource = null;
-        let animationFrame = null;
-        let socket = null;
-        let mediaRecorder = null;
-
-        let finalTranscript = "";
-        let interimTranscript = "";
-
-        // Création des barres du visualiseur
-        for (let i = 0; i < 35; i++) {
-            const bar = document.createElement("div");
-            bar.classList.add("bar");
-            visualizer.appendChild(bar);
-        }
-
-        const bars = document.querySelectorAll(".bar");
-
-
-        // Connexion au WebSocket
-        function connectWebSocket() {
-            return new Promise((resolve, reject) => {
-
-                const protocol =
-                    window.location.protocol === "https:" ? "wss:" : "ws:";
-
-                const language = languageSelect.value;
-
-                socket = new WebSocket(
-                    `${protocol}//${window.location.host}/ws/audio?language=${language}`
-                );
-
-                socket.binaryType = "arraybuffer";
-
-                socket.onopen = () => {
-                    resolve();
-                };
-
-                socket.onerror = () => {
-                    reject(new Error("Connexion WebSocket impossible."));
-                };
-
-                socket.onmessage = (event) => {
-                    const data = JSON.parse(event.data);
-
-                    // Gestion des erreurs du serveur
-                    if (data.type === "error") {
-                        status.textContent = data.message;
-                        return;
-                    }
-
-                    // Réception des résultats Deepgram
-                    if (data.type === "transcript") {
-
-                        if (data.is_final) {
-                            finalTranscript += data.text + " ";
-                            interimTranscript = "";
-                        } else {
-                            interimTranscript = data.text;
-                        }
-
-                        transcriptText.textContent =
-                            finalTranscript + interimTranscript;
-                    }
-                };
-
-                socket.onclose = () => {
-                    console.log("WebSocket fermé.");
-                };
-            });
-        }
-
-
-        // Visualisation du son
-        function visualize() {
-            if (!analyser) return;
-
-            const dataArray = new Uint8Array(
-                analyser.frequencyBinCount
-            );
-
-            analyser.getByteFrequencyData(dataArray);
-
-            bars.forEach((bar, index) => {
-                const value = dataArray[index] || 0;
-                const height = Math.max(8, value / 2);
-
-                bar.style.height = `${height}px`;
-            });
-
-            animationFrame = requestAnimationFrame(visualize);
-        }
-
-
-        // Démarrer l'enregistrement
-        async function startRecording() {
-            try {
-                status.textContent = "Accès au microphone...";
-
-                finalTranscript = "";
-                interimTranscript = "";
-
-                transcriptText.textContent = "Écoute en cours...";
-
-                // Demande d'accès au microphone
-                audioStream = await navigator.mediaDevices.getUserMedia({
-                    audio: true
-                });
-
-                // Connexion au serveur
-                await connectWebSocket();
-
-                // Configuration du visualiseur audio
-                audioContext = new AudioContext();
-
-                analyser = audioContext.createAnalyser();
-                analyser.fftSize = 128;
-
-                microphoneSource =
-                    audioContext.createMediaStreamSource(audioStream);
-
-                microphoneSource.connect(analyser);
-
-                // Configuration de MediaRecorder
-                mediaRecorder = new MediaRecorder(audioStream, {
-                    mimeType: "audio/webm;codecs=opus"
-                });
-
-                // Envoi des morceaux audio au serveur
-                mediaRecorder.ondataavailable = (event) => {
-                    if (
-                        event.data.size > 0 &&
-                        socket &&
-                        socket.readyState === WebSocket.OPEN
-                    ) {
-                        socket.send(event.data);
-                    }
-                };
-
-                // Enregistrement par morceaux de 250 ms
-                mediaRecorder.start(250);
-
-                visualize();
-
-                status.textContent = "Écoute en cours...";
-
-                startBtn.disabled = true;
-                stopBtn.disabled = false;
-                languageSelect.disabled = true;
-
-            } catch (error) {
-                console.error("Erreur :", error);
-
-                status.textContent =
-                    "Impossible de démarrer l'enregistrement.";
-
-                if (mediaRecorder && mediaRecorder.state !== "inactive") {
-                    mediaRecorder.stop();
-                }
-
-                if (audioStream) {
-                    audioStream.getTracks().forEach(track => track.stop());
-                    audioStream = null;
-                }
-
-                if (audioContext) {
-                    await audioContext.close();
-                    audioContext = null;
-                }
-
-                if (socket) {
-                    socket.close();
-                    socket = null;
-                }
-
-                startBtn.disabled = false;
-                stopBtn.disabled = true;
-                languageSelect.disabled = false;
-            }
-        }
-
-
-        // Arrêter l'enregistrement
-        async function stopRecording() {
-            stopBtn.disabled = true;
-
-            status.textContent = "Arrêt de l'enregistrement...";
-
-            // Arrêt de MediaRecorder et envoi du dernier morceau
-            if (mediaRecorder && mediaRecorder.state !== "inactive") {
-                await new Promise(resolve => {
-                    mediaRecorder.addEventListener("stop", resolve, {
-                        once: true
-                    });
-
-                    mediaRecorder.stop();
-                });
-            }
-
-            // Fermeture du WebSocket
-            if (socket && socket.readyState === WebSocket.OPEN) {
-                socket.close();
-            }
-
-            // Arrêt du microphone
-            if (audioStream) {
-                audioStream.getTracks().forEach(track => track.stop());
-                audioStream = null;
-            }
-
-            // Arrêt du visualiseur
-            if (animationFrame) {
-                cancelAnimationFrame(animationFrame);
-                animationFrame = null;
-            }
-
-            // Fermeture du contexte audio
-            if (audioContext) {
-                await audioContext.close();
-                audioContext = null;
-            }
-
-            // Réinitialisation
-            analyser = null;
-            microphoneSource = null;
-            mediaRecorder = null;
-            socket = null;
-
-            bars.forEach(bar => {
-                bar.style.height = "8px";
-            });
-
-            status.textContent = "Enregistrement terminé.";
-
-            startBtn.disabled = false;
-            stopBtn.disabled = true;
-            languageSelect.disabled = false;
-        }
-
-
-        // Événements des boutons
-        startBtn.addEventListener("click", startRecording);
-        stopBtn.addEventListener("click", stopRecording);
-
-
-    </script>
-
+    <script src="/js/app.js"></script>
 </body>
 </html>
