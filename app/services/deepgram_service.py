@@ -2,21 +2,30 @@ from deepgram import DeepgramClient
 from conf.settings import DEEPGRAM_API_KEY
 
 
+class DeepgramServiceError(Exception):
+    pass
+
 def get_deepgram_client():
     return DeepgramClient(api_key=DEEPGRAM_API_KEY)
 
-def transcribe_audio(file_path: str):
+
+def transcribe_audio(audio_data: bytes) -> str:
     client = get_deepgram_client()
 
-    with open(file_path, "rb") as audio_file:
+    try:
         response = client.listen.v1.media.transcribe_file(
-            request=audio_file,
+            request=audio_data,
             model="nova-3",
             language="fr",
-            smart_format=True
+            smart_format=True,
+            punctuate=True
         )
-    transcript = (
-        response.results.channels[0].alternatives[0].transcript # type: ignore
-    )
+    except Exception as e:
+        raise DeepgramServiceError("La transcription audio a échoué.") from e
 
-    return transcript
+    channels = response.results.channels  # type: ignore
+
+    if not channels or not channels[0].alternatives:
+        return ""
+
+    return channels[0].alternatives[0].transcript # type: ignore

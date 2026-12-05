@@ -5,10 +5,17 @@ requires-python = ">=3.12"
 dependencies = [
     "deepgram-sdk>=7.21.0",
     "fastapi[standard]>=0.165.0",
+    "pytest>=9.2.0",
     "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
     "sqlmodel>=0.0.50",
     "uvicorn[standard]>=0.55.0",
 ]
 
 [tool.fastapi]
 entrypoint = "app.main:app"
+
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

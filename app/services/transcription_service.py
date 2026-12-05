@@ -3,7 +3,6 @@ from app.models.transcription import Transcription as TranscriptionModel
 from sqlmodel import Session, select,func
 
 
-
 def get_all_transcriptions(session: Session, skip: int, limit: int) -> TranscriptionPage:
     statement = select(TranscriptionModel).offset(skip).limit(limit)
     transcriptions = session.exec(statement).all()
@@ -39,3 +38,4 @@ def update_transcription(session: Session, transcription_id: int, updated_transc
         session.refresh(transcription)
         return transcription
     return None
+
