@@ -34,6 +34,18 @@ const downloadBtn = document.getElementById("downloadBtn");
 
 const visualizer = document.getElementById("visualizer");
 
+// Bouton de changement de thème
+const header = document.querySelector(".header");
+const themeToggleBtn = document.createElement("button");
+
+themeToggleBtn.type = "button";
+themeToggleBtn.className = "theme-toggle";
+themeToggleBtn.addEventListener("click", toggleTheme);
+
+if (header) {
+    header.appendChild(themeToggleBtn);
+}
+
 // État de l'application
 let currentMode = null;
 
@@ -52,6 +64,58 @@ let isStarting = false;
 let isStopping = false;
 let isPaused = false;
 let isTranscribingFile = false;
+
+// =========================================
+// Thème clair / sombre
+// =========================================
+
+function applyTheme(theme) {
+    const selectedTheme = theme === "dark" ? "dark" : "light";
+
+    document.documentElement.dataset.theme = selectedTheme;
+
+    const isDark = selectedTheme === "dark";
+
+    themeToggleBtn.textContent = isDark
+        ? "☀️ Thème clair"
+        : "🌙 Thème sombre";
+
+    themeToggleBtn.setAttribute(
+        "aria-label",
+        isDark ? "Activer le thème clair" : "Activer le thème sombre"
+    );
+
+    themeToggleBtn.setAttribute("aria-pressed", String(isDark));
+
+    try {
+        localStorage.setItem("echoscript-theme", selectedTheme);
+    } catch (error) {
+        console.warn("Impossible de mémoriser le thème :", error);
+    }
+}
+
+function toggleTheme() {
+    const currentTheme =
+        document.documentElement.dataset.theme || "light";
+
+    applyTheme(currentTheme === "dark" ? "light" : "dark");
+}
+
+function initializeTheme() {
+    let savedTheme = null;
+
+    try {
+        savedTheme = localStorage.getItem("echoscript-theme");
+    } catch (error) {
+        console.warn("Impossible de lire le thème mémorisé :", error);
+    }
+
+    const systemPrefersDark =
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches;
+
+    applyTheme(savedTheme || (systemPrefersDark ? "dark" : "light"));
+}
 
 // =========================================
 // Fonctions générales
@@ -84,14 +148,14 @@ function hasTranscript() {
     return transcriptText.value.trim().length > 0;
 }
 
-function confirmNewSession() {
+function confirmNewSession(
+    message = "Une transcription est déjà présente. Voulez-vous la remplacer ?"
+) {
     if (!hasTranscript()) {
         return true;
     }
 
-    return window.confirm(
-        "Une transcription est déjà présente. Voulez-vous la remplacer ?"
-    );
+    return window.confirm(message);
 }
 
 function isRecordingActive() {
@@ -115,12 +179,8 @@ function selectMode(mode) {
         return;
     }
 
-    if (!confirmNewSession()) {
-        return;
-    }
-
-    resetTranscript();
-
+    // Le texte existant est conservé lors du changement de mode.
+    // Sa suppression sera confirmée au démarrage d'une nouvelle session.
     currentMode = mode;
 
     home.hidden = true;
@@ -169,41 +229,121 @@ backBtn.addEventListener("click", goHome);
 // =========================================
 
 function createWebSocketUrl(language) {
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const protocol =
+        window.location.protocol === "https:" ? "wss:" : "ws:";
+
     return `${protocol}//${window.location.host}/ws/audio?language=${encodeURIComponent(language)}`;
 }
 
 function connectWebSocket(language) {
     return new Promise((resolve, reject) => {
         const ws = new WebSocket(createWebSocketUrl(language));
-
         let settled = false;
+
+        // Évite de laisser le démarrage bloqué si le serveur ne répond pas.
+        const connectionTimeout = window.setTimeout(() => {
+            if (settled) return;
+
+            settled = true;
+            ws.close();
+
+            reject(
+                new Error(
+                    "Le serveur ne répond pas. Réessayez dans quelques instants."
+                )
+            );
+        }, 10000);
 
         ws.onopen = () => {
             if (settled) return;
+
             settled = true;
+            window.clearTimeout(connectionTimeout);
             socket = ws;
+
             resolve(ws);
         };
 
         ws.onerror = () => {
             if (!settled) {
                 settled = true;
-                reject(new Error("Impossible de se connecter au serveur."));
+                window.clearTimeout(connectionTimeout);
+
+                try {
+                    ws.close();
+                } catch (error) {
+                    console.warn(
+                        "Fermeture du WebSocket impossible :",
+                        error
+                    );
+                }
+
+                reject(
+                    new Error("Impossible de se connecter au serveur.")
+                );
             }
         };
 
         ws.onclose = () => {
             if (!settled) {
                 settled = true;
-                reject(new Error("La connexion au serveur a été interrompue."));
+                window.clearTimeout(connectionTimeout);
+
+                reject(
+                    new Error(
+                        "La connexion au serveur a été interrompue."
+                    )
+                );
+
+                return;
             }
+
+            handleUnexpectedSocketClose(ws);
         };
 
         ws.onmessage = (event) => {
             handleWebSocketMessage(event);
         };
     });
+}
+
+async function handleUnexpectedSocketClose(closedSocket) {
+    // Ignorer les fermetures normales déclenchées par Arrêter
+    // ou par le nettoyage d'un démarrage qui a échoué.
+    if (socket !== closedSocket || isStopping || isStarting) {
+        return;
+    }
+
+    socket = null;
+
+    setStatus(
+        "La connexion au serveur a été interrompue. L'enregistrement a été arrêté.",
+        "error"
+    );
+
+    const recorder = mediaRecorder;
+
+    if (recorder && recorder.state !== "inactive") {
+        await new Promise((resolve) => {
+            recorder.addEventListener("stop", resolve, { once: true });
+
+            try {
+                recorder.stop();
+            } catch (error) {
+                console.error(
+                    "Impossible d'arrêter MediaRecorder :",
+                    error
+                );
+                resolve();
+            }
+        });
+    }
+
+    await releaseAudioResources();
+
+    startBtn.disabled = false;
+    pauseBtn.disabled = true;
+    stopBtn.disabled = true;
 }
 
 function handleWebSocketMessage(event) {
@@ -236,7 +376,10 @@ function handleWebSocketMessage(event) {
     }
 
     if (data.type === "error") {
-        setStatus(data.message || "Erreur pendant la transcription.", "error");
+        setStatus(
+            data.message || "Erreur pendant la transcription.",
+            "error"
+        );
         return;
     }
 
@@ -286,6 +429,7 @@ async function startVisualizer(stream) {
             bars.forEach((bar, index) => {
                 const value = dataArray[index * 2] || 0;
                 const scale = Math.max(0.5, value / 45);
+
                 bar.style.transform = `scaleY(${scale})`;
             });
 
@@ -293,6 +437,7 @@ async function startVisualizer(stream) {
         }
 
         draw();
+
     } catch (error) {
         console.error("Erreur du visualiseur :", error);
     }
@@ -318,7 +463,10 @@ function stopVisualizer() {
 
         if (context.state !== "closed") {
             context.close().catch((error) => {
-                console.error("Erreur fermeture AudioContext :", error);
+                console.error(
+                    "Erreur fermeture AudioContext :",
+                    error
+                );
             });
         }
     }
@@ -333,7 +481,18 @@ async function startRecording() {
         return;
     }
 
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    // Si un texte existe, demander confirmation avant de le remplacer.
+    if (!confirmNewSession(
+        "Une transcription existe déjà dans la zone de texte.\n\n" +
+        "Voulez-vous l'effacer pour commencer une nouvelle transcription en direct ?"
+    )) {
+        return;
+    }
+
+    if (
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+    ) {
         setStatus(
             "Votre navigateur ne permet pas l'accès au microphone. Utilisez HTTPS ou localhost.",
             "error"
@@ -350,6 +509,7 @@ async function startRecording() {
     }
 
     isStarting = true;
+
     startBtn.disabled = true;
     pauseBtn.disabled = true;
     stopBtn.disabled = true;
@@ -372,7 +532,9 @@ async function startRecording() {
         const ws = await connectWebSocket(language);
 
         if (ws.readyState !== WebSocket.OPEN) {
-            throw new Error("La connexion au serveur n'est plus disponible.");
+            throw new Error(
+                "La connexion au serveur n'est plus disponible."
+            );
         }
 
         const preferredMimeTypes = [
@@ -407,8 +569,16 @@ async function startRecording() {
 
         mediaRecorder.onerror = (event) => {
             console.error("Erreur MediaRecorder :", event.error);
-            setStatus("Une erreur est survenue pendant l'enregistrement.", "error");
+
+            setStatus(
+                "Une erreur est survenue pendant l'enregistrement.",
+                "error"
+            );
         };
+
+        // On efface l'ancien texte uniquement lorsque le microphone
+        // et le WebSocket sont prêts, juste avant le nouvel enregistrement.
+        resetTranscript();
 
         mediaRecorder.start(250);
 
@@ -453,7 +623,11 @@ async function startRecording() {
 // =========================================
 
 function togglePause() {
-    if (!mediaRecorder || mediaRecorder.state === "inactive" || isStopping) {
+    if (
+        !mediaRecorder ||
+        mediaRecorder.state === "inactive" ||
+        isStopping
+    ) {
         return;
     }
 
@@ -463,6 +637,7 @@ function togglePause() {
             isPaused = true;
 
             pauseBtn.textContent = "Reprendre";
+
             stopVisualizer();
 
             setStatus("Transcription en pause.");
@@ -497,6 +672,7 @@ async function releaseAudioResources() {
 
     mediaRecorder = null;
     isPaused = false;
+
     pauseBtn.textContent = "Pause";
 }
 
@@ -523,7 +699,12 @@ async function stopRecording() {
 
         if (recorder.state !== "inactive") {
             await new Promise((resolve) => {
-                recorder.addEventListener("stop", resolve, { once: true });
+                recorder.addEventListener(
+                    "stop",
+                    resolve,
+                    { once: true }
+                );
+
                 recorder.stop();
             });
         }
@@ -547,12 +728,28 @@ async function stopRecording() {
 
     } catch (error) {
         console.error("Erreur pendant l'arrêt :", error);
-        setStatus("Une erreur est survenue pendant l'arrêt.", "error");
 
+        setStatus(
+            "Une erreur est survenue pendant l'arrêt.",
+            "error"
+        );
+
+        // Même en cas d'erreur, libérer le microphone
+        // et réactiver les contrôles.
         await releaseAudioResources();
+
+        if (socket && socket.readyState !== WebSocket.CLOSED) {
+            socket.close();
+        }
+
+        socket = null;
 
     } finally {
         isStopping = false;
+
+        startBtn.disabled = false;
+        pauseBtn.disabled = true;
+        stopBtn.disabled = true;
     }
 }
 
@@ -593,6 +790,7 @@ async function transcribeFile() {
     }
 
     isTranscribingFile = true;
+
     transcribeFileBtn.disabled = true;
     audioFileInput.disabled = true;
 
@@ -614,11 +812,15 @@ async function transcribeFile() {
         try {
             data = await response.json();
         } catch {
-            throw new Error("Le serveur a retourné une réponse invalide.");
+            throw new Error(
+                "Le serveur a retourné une réponse invalide."
+            );
         }
 
         if (!response.ok) {
-            const detail = data.detail || "La transcription a échoué.";
+            const detail =
+                data.detail || "La transcription a échoué.";
+
             throw new Error(detail);
         }
 
@@ -628,7 +830,9 @@ async function transcribeFile() {
             "";
 
         if (!text.trim()) {
-            throw new Error("Aucun texte n'a été retourné par le serveur.");
+            throw new Error(
+                "Aucun texte n'a été retourné par le serveur."
+            );
         }
 
         finalTranscript = text.trim();
@@ -636,14 +840,25 @@ async function transcribeFile() {
 
         transcriptText.value = finalTranscript;
 
-        setStatus("Fichier transcrit avec succès.", "success");
+        setStatus(
+            "Fichier transcrit avec succès.",
+            "success"
+        );
 
     } catch (error) {
-        console.error("Erreur transcription fichier :", error);
-        setStatus(error.message || "Impossible de transcrire le fichier.", "error");
+        console.error(
+            "Erreur transcription fichier :",
+            error
+        );
+
+        setStatus(
+            error.message || "Impossible de transcrire le fichier.",
+            "error"
+        );
 
     } finally {
         isTranscribingFile = false;
+
         transcribeFileBtn.disabled = false;
         audioFileInput.disabled = false;
     }
@@ -665,7 +880,12 @@ async function copyTranscript() {
 
     try {
         await navigator.clipboard.writeText(text);
-        setStatus("Transcription copiée dans le presse-papiers.", "success");
+
+        setStatus(
+            "Transcription copiée dans le presse-papiers.",
+            "success"
+        );
+
     } catch (error) {
         console.error("Erreur copie :", error);
 
@@ -681,8 +901,12 @@ async function copyTranscript() {
             }
 
             setStatus("Transcription copiée.", "success");
+
         } catch {
-            setStatus("Impossible de copier automatiquement le texte.", "error");
+            setStatus(
+                "Impossible de copier automatiquement le texte.",
+                "error"
+            );
         }
     }
 }
@@ -697,7 +921,10 @@ function downloadTranscript() {
     const text = transcriptText.value.trim();
 
     if (!text) {
-        setStatus("Aucun texte à télécharger.", "error");
+        setStatus(
+            "Aucun texte à télécharger.",
+            "error"
+        );
         return;
     }
 
@@ -715,9 +942,15 @@ function downloadTranscript() {
     link.click();
     link.remove();
 
-    URL.revokeObjectURL(url);
+    // Laisser au navigateur le temps de commencer le téléchargement.
+    window.setTimeout(() => {
+        URL.revokeObjectURL(url);
+    }, 1000);
 
-    setStatus("Fichier texte téléchargé.", "success");
+    setStatus(
+        "Fichier texte téléchargé.",
+        "success"
+    );
 }
 
 downloadBtn.addEventListener("click", downloadTranscript);
@@ -727,6 +960,8 @@ downloadBtn.addEventListener("click", downloadTranscript);
 // =========================================
 
 function initializeApp() {
+    initializeTheme();
+
     home.hidden = false;
     workspace.hidden = true;
 
